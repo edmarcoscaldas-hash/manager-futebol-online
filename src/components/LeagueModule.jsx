@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import LiveMatch from './LiveMatch.jsx';
+import { getFirstUnresolvedRound, validateRoundSimulation } from '../domain/leagueRoundRules.js';
 
 const card = { background:'#0a1a12', border:'1px solid #1f4a31', borderRadius:12, padding:16 };
 const muted = { color:'#9fb6a7', margin:'6px 0' };
@@ -57,6 +58,7 @@ export default function LeagueModule({ supabase, clubeAtual, initialTab = 'class
       const [standingsRes, matchesRes, clubsRes] = await Promise.all([
         supabase.from('league_standings').select('*').eq('league_id', ligaId)
           .order('points', { ascending:false })
+          .order('wins', { ascending:false })
           .order('goal_difference', { ascending:false })
           .order('goals_for', { ascending:false }),
         supabase.from('current_season_matches').select('*').eq('league_id', ligaId)
@@ -79,7 +81,7 @@ export default function LeagueModule({ supabase, clubeAtual, initialTab = 'class
   const ligaSelecionada = ligas.find(l => l.id === ligaId);
   const nomeClube = id => clubes.find(c => c.id === id)?.nome || 'Clube';
   const rodadas = useMemo(() => [...new Set(partidas.map(p => p.round_number))].sort((a,b)=>a-b), [partidas]);
-  const proximaRodadaPendente = rodadas.find(r => partidas.some(p => p.round_number === r && p.status === 'scheduled'));
+  const proximaRodadaPendente = getFirstUnresolvedRound(partidas);
   const partidaBaseRodada = partidas.find(p => p.round_number === proximaRodadaPendente && p.status === 'scheduled');
   const partidasFinalizadas = partidas.filter(p => p.status === 'finished').length;
   const proximasPartidas = partidas.filter(p => p.status === 'scheduled' && (p.home_club_id === clubeAtual?.id || p.away_club_id === clubeAtual?.id));
@@ -168,6 +170,11 @@ export default function LeagueModule({ supabase, clubeAtual, initialTab = 'class
   async function simularRodadaCompleta(partidaBase) {
     if (!partidaBase?.round_number || simulando) return;
     const rodada = partidaBase.round_number;
+    const validacao = validateRoundSimulation(partidas, rodada);
+    if (!validacao.allowed) {
+      setMensagemJogo(validacao.message);
+      return;
+    }
     const pendentes = partidas.filter(p => p.round_number === rodada && p.status === 'scheduled');
     if (!pendentes.length) {
       setMensagemJogo('Esta rodada não possui partidas pendentes.');
@@ -186,6 +193,7 @@ export default function LeagueModule({ supabase, clubeAtual, initialTab = 'class
     setMensagemJogo('Simulando os jogos da rodada ' + rodada + '...');
     let concluidas = 0;
     let preservadas = 0;
+    const falhas = [];
     const idsConcluidos = [];
     let interativo = null;
     let avisoPartida = '';
@@ -204,6 +212,7 @@ export default function LeagueModule({ supabase, clubeAtual, initialTab = 'class
         const { error } = await supabase.rpc('simulate_match', { p_match_id: jogo.id });
         if (error) {
           preservadas += 1;
+          falhas.push(nomeClube(jogo.home_club_id) + ' x ' + nomeClube(jogo.away_club_id) + ': ' + (error.message || 'Erro não informado'));
         } else {
           concluidas += 1;
           idsConcluidos.push(jogo.id);
@@ -213,6 +222,7 @@ export default function LeagueModule({ supabase, clubeAtual, initialTab = 'class
       const [standingsRes, matchesRes] = await Promise.all([
         supabase.from('league_standings').select('*').eq('league_id', ligaId)
           .order('points', { ascending:false })
+          .order('wins', { ascending:false })
           .order('goal_difference', { ascending:false })
           .order('goals_for', { ascending:false }),
         supabase.from('current_season_matches').select('*').eq('league_id', ligaId)
@@ -226,7 +236,8 @@ export default function LeagueModule({ supabase, clubeAtual, initialTab = 'class
       setPartidas(matchesRes.data || []);
       setMensagemJogo(
         'Rodada ' + rodada + ' processada: ' + concluidas + ' partida(s) simulada(s).' +
-        (preservadas ? ' ' + preservadas + ' partida(s) não processada(s), por proteção de acesso ou falta de escalação.' : '') +
+        (preservadas ? ' ' + preservadas + ' partida(s) não processada(s).' : '') +
+        (falhas.length ? ' Motivos: ' + falhas.slice(0, 3).join(' | ') + (falhas.length > 3 ? ' | +' + (falhas.length - 3) + ' falha(s).' : '') : '') +
         ' Classificação atualizada.' + avisoPartida
       );
       await abrirAoVivo(idsConcluidos, rodada, [], interativo);
@@ -247,6 +258,11 @@ export default function LeagueModule({ supabase, clubeAtual, initialTab = 'class
       setMensagemJogo('Você só pode solicitar a simulação de partidas do clube que está treinando.');
       return;
     }
+    const validacao = validateRoundSimulation(partidas, partida.round_number);
+    if (!validacao.allowed) {
+      setMensagemJogo(validacao.message);
+      return;
+    }
 
     setSimulando(partida.id);
     setMensagemJogo('');
@@ -255,6 +271,7 @@ export default function LeagueModule({ supabase, clubeAtual, initialTab = 'class
       const [standingsRes, matchesRes] = await Promise.all([
         supabase.from('league_standings').select('*').eq('league_id', ligaId)
           .order('points', { ascending:false })
+          .order('wins', { ascending:false })
           .order('goal_difference', { ascending:false })
           .order('goals_for', { ascending:false }),
         supabase.from('current_season_matches').select('*').eq('league_id', ligaId)
