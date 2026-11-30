@@ -1,0 +1,45 @@
+// Regras de avanço de rodadas compartilhadas pela interface e pelos testes.
+// O banco considera uma partida encerrada somente quando status = 'finished'.
+export function getFirstUnresolvedRound(matches = []) {
+  const rounds = matches
+    .filter(match => match && match.status !== 'finished')
+    .map(match => Number(match.round_number))
+    .filter(round => Number.isFinite(round));
+
+  return rounds.length ? Math.min(...rounds) : null;
+}
+
+export function validateRoundSimulation(matches = [], requestedRound) {
+  const firstUnresolvedRound = getFirstUnresolvedRound(matches);
+  const round = Number(requestedRound);
+
+  if (firstUnresolvedRound === null) {
+    return { allowed: false, firstUnresolvedRound: null, message: 'Não há partidas pendentes neste campeonato.' };
+  }
+
+  if (!Number.isFinite(round)) {
+    return { allowed: false, firstUnresolvedRound, message: 'Não foi possível identificar a rodada solicitada.' };
+  }
+
+  if (round !== firstUnresolvedRound) {
+    return {
+      allowed: false,
+      firstUnresolvedRound,
+      message: 'Conclua primeiro todas as partidas da rodada ' + firstUnresolvedRound + ' antes de avançar para a rodada ' + round + '.'
+    };
+  }
+
+  const hasLiveMatch = matches.some(match =>
+    Number(match?.round_number) === firstUnresolvedRound && match.status === 'live'
+  );
+
+  if (hasLiveMatch) {
+    return {
+      allowed: false,
+      firstUnresolvedRound,
+      message: 'Existe uma partida em andamento na rodada ' + firstUnresolvedRound + '. Retome e finalize essa partida antes de simular outra.'
+    };
+  }
+
+  return { allowed: true, firstUnresolvedRound, message: '' };
+}
