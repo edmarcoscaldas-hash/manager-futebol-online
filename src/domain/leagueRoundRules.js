@@ -1,10 +1,13 @@
 // Regras de avanço de rodadas compartilhadas pela interface e pelos testes.
 // O banco considera uma partida encerrada somente quando status = 'finished'.
 export function getFirstUnresolvedRound(matches = []) {
+  // Partidas canceladas também encerram a participação na rodada; não podem
+  // bloquear o calendário indefinidamente.
   const rounds = matches
-    .filter(match => match && match.status !== 'finished')
+    .filter(match => match && !['finished', 'cancelled'].includes(match.status))
+    .filter(match => match.round_number !== null && match.round_number !== undefined && match.round_number !== '')
     .map(match => Number(match.round_number))
-    .filter(round => Number.isFinite(round));
+    .filter(round => Number.isFinite(round) && round > 0);
 
   return rounds.length ? Math.min(...rounds) : null;
 }

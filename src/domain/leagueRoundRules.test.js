@@ -62,3 +62,31 @@ test('retorna bloqueio quando não há partidas em aberto', () => {
   assert.equal(result.allowed, false);
   assert.match(result.message, /Não há partidas pendentes/);
 });
+
+test('partidas canceladas não bloqueiam a próxima rodada', () => {
+  const matches = [
+    { round_number: 1, status: 'cancelled' },
+    { round_number: 2, status: 'scheduled' }
+  ];
+  assert.equal(getFirstUnresolvedRound(matches), 2);
+  assert.equal(validateRoundSimulation(matches, 2).allowed, true);
+});
+
+test('ignora partidas sem número de rodada válido', () => {
+  const matches = [
+    { round_number: null, status: 'scheduled' },
+    { round_number: '', status: 'scheduled' },
+    { round_number: 3, status: 'scheduled' }
+  ];
+  assert.equal(getFirstUnresolvedRound(matches), 3);
+});
+
+test('considera campeonato encerrado quando só restam partidas finalizadas ou canceladas', () => {
+  const matches = [
+    { round_number: 1, status: 'finished' },
+    { round_number: 2, status: 'cancelled' }
+  ];
+  const result = validateRoundSimulation(matches, 3);
+  assert.equal(result.allowed, false);
+  assert.equal(result.firstUnresolvedRound, null);
+});
